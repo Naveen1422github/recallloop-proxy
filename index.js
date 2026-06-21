@@ -74,7 +74,7 @@ app.post('/api/lens', async (req, res) => {
     return res.status(401).json({ ok: false, error: 'Unauthorized' })
   }
 
-  const { lensKey, selText, customPrompt, lensVerb } = req.body
+  const { lensKey, selText, customPrompt, lensVerb, reinforceWords } = req.body
 
   // Input validation
   if (!lensKey || typeof selText !== 'string') {
@@ -101,6 +101,30 @@ app.post('/api/lens', async (req, res) => {
     instruction = customPrompt.trim()
   }
 
+  let sanitizedReinforce = []
+  if (Array.isArray(reinforceWords)) {
+    const cleaned = reinforceWords
+      .map((w) => (typeof w === 'string' ? w.trim() : ''))
+      .filter((w) => w.length > 0 && w.length <= 100)
+
+    const seen = new Set()
+    for (const w of cleaned) {
+      const lower = w.toLowerCase()
+      if (!seen.has(lower)) {
+        seen.add(lower)
+        sanitizedReinforce.push(w)
+      }
+    }
+    if (sanitizedReinforce.length > 50) {
+      sanitizedReinforce = sanitizedReinforce.slice(0, 50)
+    }
+  }
+
+  let userPrompt = `${instruction}\n\nSelection: "${trimmedSel}"`
+  if (sanitizedReinforce.length > 0) {
+    userPrompt += `\n\nWhen natural and relevant, reuse these words the reader is learning: ${sanitizedReinforce.join(', ')}. Never force them or distort the answer.`
+  }
+
   try {
     const response = await fetch(GROQ_API_URL, {
       method: 'POST',
@@ -117,7 +141,7 @@ app.post('/api/lens', async (req, res) => {
           },
           {
             role: 'user',
-            content: `${instruction}\n\nSelection: "${trimmedSel}"`
+            content: userPrompt
           }
         ],
         temperature: 0.7,
